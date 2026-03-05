@@ -1,6 +1,8 @@
 defmodule Hermes.Server.Handlers.Tools do
   @moduledoc false
 
+  require Logger
+
   alias Hermes.MCP.Error
   alias Hermes.Server.Component.Schema
   alias Hermes.Server.Component.Tool
@@ -48,28 +50,40 @@ defmodule Hermes.Server.Handlers.Tools do
   end
 
   defp forward_to(server, %Tool{handler: nil} = tool, params, frame) do
-    case server.handle_tool_call(tool.name, params, frame) do
-      {:reply, %Response{} = response, frame} ->
-        maybe_validate_output_schema(tool, response, frame)
+    try do
+      case server.handle_tool_call(tool.name, params, frame) do
+        {:reply, %Response{} = response, frame} ->
+          maybe_validate_output_schema(tool, response, frame)
 
-      {:noreply, frame} ->
-        {:reply, %{"content" => [], "isError" => false}, frame}
+        {:noreply, frame} ->
+          {:reply, %{"content" => [], "isError" => false}, frame}
 
-      {:error, %Error{} = error, frame} ->
-        {:error, error, frame}
+        {:error, %Error{} = error, frame} ->
+          {:error, error, frame}
+      end
+    rescue
+      e ->
+        Logger.error("Tool #{tool.name} crashed: #{Exception.format(:error, e, __STACKTRACE__)}")
+        {:error, Error.execution("Tool crashed: #{Exception.message(e)}", %{tool: tool.name}), frame}
     end
   end
 
   defp forward_to(_server, %Tool{handler: handler} = tool, params, frame) do
-    case handler.execute(params, frame) do
-      {:reply, %Response{} = response, frame} ->
-        maybe_validate_output_schema(tool, response, frame)
+    try do
+      case handler.execute(params, frame) do
+        {:reply, %Response{} = response, frame} ->
+          maybe_validate_output_schema(tool, response, frame)
 
-      {:noreply, frame} ->
-        {:reply, %{"content" => [], "isError" => false}, frame}
+        {:noreply, frame} ->
+          {:reply, %{"content" => [], "isError" => false}, frame}
 
-      {:error, %Error{} = error, frame} ->
-        {:error, error, frame}
+        {:error, %Error{} = error, frame} ->
+          {:error, error, frame}
+      end
+    rescue
+      e ->
+        Logger.error("Tool #{tool.name} crashed: #{Exception.format(:error, e, __STACKTRACE__)}")
+        {:error, Error.execution("Tool crashed: #{Exception.message(e)}", %{tool: tool.name}), frame}
     end
   end
 
